@@ -52,6 +52,34 @@ jobs:
         run: |
           eas build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/app.ipa" > "$RUNNER_TEMP/build.log" 2>&1 && echo "Build OK" || { echo "Échec du build"; exit 1; }
 
+      # En cas d'échec : erreurs du build CHIFFRÉES (lisibles seulement avec la clé privée locale)
+      - name: Erreurs chiffrées
+        if: failure()
+        run: |
+          cat > "$RUNNER_TEMP/c.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIDBzCCAe+gAwIBAgIUXcWTnnR03jaG192PKX55FSuD4EEwDQYJKoZIhvcNAQEL
+          BQAwEzERMA8GA1UEAwwIYnVpbGRsb2cwHhcNMjYxMjIyMTg0MjM3WhcNMzYxMjE5
+          MTg0MjM3WjATMREwDwYDVQQDDAhidWlsZGxvZzCCASIwDQYJKoZIhvcNAQEBBQAD
+          ggEPADCCAQoCggEBALJgUbSmR7sQxDqcoKhkno9pb/rJIYF2EDrh+9c4ClfDgRRz
+          LOw0MPVlbs/pCHUuwoTxZ7ONvFw8OBdis6y4OtOA3KoEScx7DWXKR8v3l9A4o5lj
+          CJq/8U908t/NnyJMcZ51PUNJhKpqqYijw+2yThrTch6pqISIVAY2+z5sbDNXqxB7
+          oJfHEDVI1SinBrSEwbQs8iaR1mtMTfk9ubnwbbaRdRO3Ix7kk2KFAC5YBLWcUjc5
+          a6NyMQtNP/Psmf9lFUKIZ5aBR1Z/ADf0qwaF3wN0LvErt/VLoL5TaH4UYOoX1Swq
+          9zTggBWAP4Dl5iMZRoNAb7foBmtAkdZ9UjPMMIUCAwEAAaNTMFEwHQYDVR0OBBYE
+          FIB11OMP8UgRbTyj4iuhYhrmaJEnMB8GA1UdIwQYMBaAFIB11OMP8UgRbTyj4iuh
+          YhrmaJEnMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAGo/T6Uh
+          inkGDKABQgpFxL8HN5Dlz4gdLmAd2x2MCyhzukcCvENfa+G0APWjLSeV+7kE2NZT
+          08jnlOMF2KM4xGdJSqBOj8dQRgRIL/bOpoPZn5EIyyPkWrbPogxfmgneBAsO9RUs
+          2+V4ghMtlYGcIDRQ86rFaMRjgNm6EWlzG3XJ0YdH4ccC+FuyG3vE2vl9ZwNaAzh/
+          n/CV33MIVuPLXv8si+vEDlehtG7bf+QM0OeKA2GdDWBFLMvYETKdNRJ6OixcycgI
+          jpGEiG8dY9wVQpmBA1H8oz+l8d3beqiJnXgPNvxQFGnoKhr78wX3lnb7kP/v6WT6
+          M7sKklT9trs6XZU=
+          -----END CERTIFICATE-----
+          PEM
+          for l in build submit npm; do [ -f "$RUNNER_TEMP/$l.log" ] && { echo "== $l"; grep -nE "error|Error|❌" "$RUNNER_TEMP/$l.log" | tail -60; tail -60 "$RUNNER_TEMP/$l.log"; }; done > "$RUNNER_TEMP/err.log" || true
+          openssl smime -encrypt -aes256 -outform PEM -in "$RUNNER_TEMP/err.log" "$RUNNER_TEMP/c.pem"
+
       - name: Envoi App Store Connect
         if: ${{ inputs.submit }}
         working-directory: app
