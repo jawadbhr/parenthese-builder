@@ -49,6 +49,8 @@ jobs:
         working-directory: app
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+          FASTLANE_XCODEBUILD_SETTINGS_RETRIES: "5"
         run: |
           eas build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/app.ipa" > "$RUNNER_TEMP/build.log" 2>&1 && echo "Build OK" || { echo "Échec du build"; exit 1; }
 
@@ -77,7 +79,7 @@ jobs:
           M7sKklT9trs6XZU=
           -----END CERTIFICATE-----
           PEM
-          for l in build submit npm; do [ -f "$RUNNER_TEMP/$l.log" ] && { echo "== $l"; grep -nE "error|Error|❌" "$RUNNER_TEMP/$l.log" | tail -60; tail -60 "$RUNNER_TEMP/$l.log"; }; done > "$RUNNER_TEMP/err.log" || true
+          for l in build submit npm; do [ -f "$RUNNER_TEMP/$l.log" ] && { echo "== $l"; grep -nE "error:|❌" "$RUNNER_TEMP/$l.log" | tail -60; tail -60 "$RUNNER_TEMP/$l.log"; }; done > "$RUNNER_TEMP/err.log" || true
           openssl smime -encrypt -aes256 -outform PEM -in "$RUNNER_TEMP/err.log" "$RUNNER_TEMP/c.pem"
 
       - name: Envoi App Store Connect
