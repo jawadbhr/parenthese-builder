@@ -1,0 +1,80 @@
+name: Android build
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branche ou commit du code"
+        default: master
+
+# Même principe que ios.yml : code privé en lecture seule, journaux jamais affichés.
+# Le fichier .aab est CHIFFRÉ avant d'être déposé (lisible seulement avec la clé privée locale).
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Code (privé)
+        uses: actions/checkout@v4
+        with:
+          repository: jawadbhr/parenthese-app
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Dépendances
+        working-directory: app
+        run: |
+          npm install -g eas-cli > /dev/null 2>&1
+          npm ci > "$RUNNER_TEMP/npm.log" 2>&1 && echo "OK" || { echo "Échec npm ci"; exit 1; }
+      - name: Build AAB
+        working-directory: app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_SKIP_AUTO_FINGERPRINT: "1"
+        run: |
+          eas build --platform android --profile production --local --non-interactive --output "$RUNNER_TEMP/app.aab" > "$RUNNER_TEMP/build.log" 2>&1 && echo "Build OK" || { echo "Échec du build"; exit 1; }
+      - name: Chiffrement
+        if: always()
+        run: |
+          cat > "$RUNNER_TEMP/c.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIDBzCCAe+gAwIBAgIUXcWTnnR03jaG192PKX55FSuD4EEwDQYJKoZIhvcNAQEL
+          BQAwEzERMA8GA1UEAwwIYnVpbGRsb2cwHhcNMjYxMjIyMTg0MjM3WhcNMzYxMjE5
+          MTg0MjM3WjATMREwDwYDVQQDDAhidWlsZGxvZzCCASIwDQYJKoZIhvcNAQEBBQAD
+          ggEPADCCAQoCggEBALJgUbSmR7sQxDqcoKhkno9pb/rJIYF2EDrh+9c4ClfDgRRz
+          LOw0MPVlbs/pCHUuwoTxZ7ONvFw8OBdis6y4OtOA3KoEScx7DWXKR8v3l9A4o5lj
+          CJq/8U908t/NnyJMcZ51PUNJhKpqqYijw+2yThrTch6pqISIVAY2+z5sbDNXqxB7
+          oJfHEDVI1SinBrSEwbQs8iaR1mtMTfk9ubnwbbaRdRO3Ix7kk2KFAC5YBLWcUjc5
+          a6NyMQtNP/Psmf9lFUKIZ5aBR1Z/ADf0qwaF3wN0LvErt/VLoL5TaH4UYOoX1Swq
+          9zTggBWAP4Dl5iMZRoNAb7foBmtAkdZ9UjPMMIUCAwEAAaNTMFEwHQYDVR0OBBYE
+          FIB11OMP8UgRbTyj4iuhYhrmaJEnMB8GA1UdIwQYMBaAFIB11OMP8UgRbTyj4iuh
+          YhrmaJEnMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAGo/T6Uh
+          inkGDKABQgpFxL8HN5Dlz4gdLmAd2x2MCyhzukcCvENfa+G0APWjLSeV+7kE2NZT
+          08jnlOMF2KM4xGdJSqBOj8dQRgRIL/bOpoPZn5EIyyPkWrbPogxfmgneBAsO9RUs
+          2+V4ghMtlYGcIDRQ86rFaMRjgNm6EWlzG3XJ0YdH4ccC+FuyG3vE2vl9ZwNaAzh/
+          n/CV33MIVuPLXv8si+vEDlehtG7bf+QM0OeKA2GdDWBFLMvYETKdNRJ6OixcycgI
+          jpGEiG8dY9wVQpmBA1H8oz+l8d3beqiJnXgPNvxQFGnoKhr78wX3lnb7kP/v6WT6
+          M7sKklT9trs6XZU=
+          -----END CERTIFICATE-----
+          PEM
+          mkdir -p "$RUNNER_TEMP/out"
+          if [ -f "$RUNNER_TEMP/app.aab" ]; then openssl smime -encrypt -binary -aes256 -outform DER -in "$RUNNER_TEMP/app.aab" -out "$RUNNER_TEMP/out/app.enc" "$RUNNER_TEMP/c.pem"
+          else for l in build npm; do [ -f "$RUNNER_TEMP/$l.log" ] && { grep -nE "error:|FAILED|went wrong" "$RUNNER_TEMP/$l.log" | tail -40; tail -80 "$RUNNER_TEMP/$l.log"; }; done > "$RUNNER_TEMP/err.log" || true
+          openssl smime -encrypt -aes256 -outform DER -in "$RUNNER_TEMP/err.log" -out "$RUNNER_TEMP/out/err.enc" "$RUNNER_TEMP/c.pem"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultat
+          path: ${{ runner.temp }}/out
+          retention-days: 1
+      - name: Nettoyage
+        if: always()
+        run: rm -rf app "$RUNNER_TEMP"/*.log "$RUNNER_TEMP"/app.aab
